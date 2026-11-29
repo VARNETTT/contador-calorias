@@ -24,7 +24,8 @@
 <script defer="" src="auth.js?v=2"></script>
 <link href="floating-panels.css?v=1" rel="stylesheet"/>
 <script defer="" src="floating-panels.js?v=1"></script>
-<link rel="stylesheet" href="training.css?v=2"/><link rel="stylesheet" href="training-library.css?v=2"/><script defer src="training-core.js?v=1"></script><script defer src="training.js?v=2"></script><script defer src="training-library.js?v=2"></script><link rel="stylesheet" href="routine.css?v=1"><script defer src="routine-core.js?v=1"></script><script defer src="routine.js?v=1"></script><link rel="stylesheet" href="meal-entry.css?v=1"/></head>
+<link rel="stylesheet" href="training.css?v=2"/><link rel="stylesheet" href="training-library.css?v=2"/><script defer src="training-core.js?v=1"></script><script defer src="training.js?v=2"></script><script defer src="training-library.js?v=2"></script><link rel="stylesheet" href="routine.css?v=1"><script defer src="routine-core.js?v=1"></script><script defer src="routine.js?v=1"></script><link rel="stylesheet" href="meal-entry.css?v=1"/><link rel="stylesheet" href="store-demo.css?v=1">
+</head>
 <body>
 <!-- ==========================
        ENCABEZADO
@@ -36,7 +37,7 @@
 <a href="#progreso">Mi progreso</a>
 <a href="#agua">Mi agua</a>
 <a href="#comidas">Mis comidas</a>
-<a href="#entrenamiento">Entrenamiento</a><a href="#productos">Productos</a>
+<a href="#entrenamiento">Entrenamiento</a><a href="tienda.html">Tienda</a><a href="#productos">Productos</a>
 <a href="#coach">✦ Coach IA</a>
 <a href="https://whatsapp.com/channel/0029VbDNVad7z4kkLml40j0H" rel="noopener noreferrer" target="_blank">Comunidad</a>
 </nav>
@@ -564,7 +565,7 @@
 <a data-nav="inicio" href="#inicio"><span class="nav-symbol"><svg aria-hidden="true" viewbox="0 0 24 24"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"></path></svg></span><span>Inicio</span></a>
 <button aria-label="Agregar comida" class="nav-add" hidden="" id="mobileAddMeal" style="display:none!important" type="button"><span class="nav-plus">+</span><span>Agregar</span></button>
 <a data-nav="progreso" href="#progreso"><span class="nav-symbol"><svg aria-hidden="true" viewbox="0 0 24 24"><path d="M4 20V11M10 20V4M16 20v-8M22 20v-5"></path></svg></span><span>Progreso</span></a><button id="compactGoal" type="button"><span class="nav-symbol"><svg aria-hidden="true" viewbox="0 0 24 24"><circle cx="12" cy="12" r="9"></circle><circle cx="12" cy="12" r="5"></circle><circle cx="12" cy="12" r="1"></circle></svg></span><span>Objetivos</span></button>
-<a data-nav="entrenamiento" href="#entrenamiento"><span class="nav-symbol"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 7v10M3 9v6M18 7v10M21 9v6M6 12h12"/></svg></span><span>Entrenamiento</span></a><a data-nav="coach" href="#coach">
+<a data-nav="tienda" href="tienda.html"><span class="nav-symbol"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h16l1 13H3L4 8zM8 8V6a4 4 0 0 1 8 0v2"/></svg></span><span>Tienda</span></a><a data-nav="entrenamiento" href="#entrenamiento"><span class="nav-symbol"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 7v10M3 9v6M18 7v10M21 9v6M6 12h12"/></svg></span><span>Entrenamiento</span></a><a data-nav="coach" href="#coach">
 <span class="nav-symbol"><svg aria-hidden="true" viewbox="0 0 24 24"><path d="m12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5Z"></path></svg></span>
 <span>Coach IA</span>
 </a>
@@ -665,5 +666,6 @@
 </div>
 </section></dialog>
 <div aria-label="Accesos rápidos" class="ct-float-actions"><button aria-controls="ctDialog-agua" aria-haspopup="dialog" aria-label="Abrir hidratación" data-ct-panel="agua" type="button"><svg aria-hidden="true" viewbox="0 0 24 24"><path d="M12 3C9 8 5 12 5 16a7 7 0 0 0 14 0c0-4-4-8-7-13Z"></path></svg><span id="ctFloatWater">Agua</span></button><button aria-controls="ctDialog-coach" aria-haspopup="dialog" aria-label="Abrir Coach IA" data-ct-panel="coach" type="button"><svg aria-hidden="true" viewbox="0 0 24 24"><path d="m12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5Z"></path></svg><span>Coach IA</span></button></div>
+
 </body>
 </html>
