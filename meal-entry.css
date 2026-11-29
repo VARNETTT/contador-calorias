@@ -1,0 +1,14 @@
+#mealModal .ct-entry-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:14px 0 8px}
+html body #mealModal .ct-entry-card{display:flex!important;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-width:0;min-height:108px;padding:12px 5px!important;background:#fff!important;border:1px solid #dce8e3!important;border-radius:16px!important;color:#172c26!important;font:700 13px/1.25 Inter,system-ui,sans-serif!important;white-space:normal!important;box-shadow:none!important;text-align:center}
+#mealModal .ct-entry-card::before{display:grid;place-items:center;width:42px;height:42px;border-radius:12px;font-size:25px;line-height:1}
+#mealModal .ct-entry-scan::before{content:'▥';background:#e2f3ec;color:#16856b}
+#mealModal .ct-entry-voice::before{content:'🎙';background:#eee5fa;color:#8960d5}
+#mealModal .ct-entry-ai::before{content:'✦';background:#fff2db;color:#b77c22}
+#mealModal .ct-entry-manual::before{content:'✎';background:#e5effb;color:#397cc4}
+#mealModal .ct-entry-card:disabled{opacity:.55}
+#mealModal .ct-recent{margin:16px 0}
+#mealModal .ct-recent h3{font-size:14px;margin:0 0 8px}
+#mealModal .ct-recent-button{display:block;width:100%;text-align:left;background:#fff;border:1px solid #dce8e3;border-radius:10px;padding:12px;margin:6px 0;color:#16856b;font:600 13px Inter,system-ui,sans-serif;cursor:pointer;overflow-wrap:anywhere}
+#mealModal #voiceMealStatus:empty{display:none}
+#mealModal #reader{width:100%;max-width:100%;overflow:hidden}
+#mealModal [hidden]{display:none!important}

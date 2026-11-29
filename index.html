@@ -12,7 +12,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;family=Manrope:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet"/>
 <link href="style.css?v=20261110meals1" rel="stylesheet"/>
 <script defer="" src="https://unpkg.com/html5-qrcode"></script>
-<script defer="" src="script.js?v=20261126audit1"></script>
+<script defer="" src="script.js?v=20261129meal2"></script>
 <script defer="" src="calendar.js?v=20261109bundle"></script>
 <script defer="" src="coach.js?v=20261111mobilefix3"></script>
 <link href="coach-chat-fix.css?v=20261111mobilefix4" rel="stylesheet"/>
@@ -24,7 +24,7 @@
 <script defer="" src="auth.js?v=2"></script>
 <link href="floating-panels.css?v=1" rel="stylesheet"/>
 <script defer="" src="floating-panels.js?v=1"></script>
-<link rel="stylesheet" href="training.css?v=2"/><link rel="stylesheet" href="training-library.css?v=2"/><script defer src="training-core.js?v=1"></script><script defer src="training.js?v=2"></script><script defer src="training-library.js?v=2"></script><link rel="stylesheet" href="routine.css?v=1"><script defer src="routine-core.js?v=1"></script><script defer src="routine.js?v=1"></script></head>
+<link rel="stylesheet" href="training.css?v=2"/><link rel="stylesheet" href="training-library.css?v=2"/><script defer src="training-core.js?v=1"></script><script defer src="training.js?v=2"></script><script defer src="training-library.js?v=2"></script><link rel="stylesheet" href="routine.css?v=1"><script defer src="routine-core.js?v=1"></script><script defer src="routine.js?v=1"></script><link rel="stylesheet" href="meal-entry.css?v=1"/></head>
 <body>
 <!-- ==========================
        ENCABEZADO
@@ -158,7 +158,7 @@
           Buscar producto
         </label>
 <div class="product-search-row">
-<input autocomplete="off" id="productSearch" placeholder="Ej: alfajor Milka, yogur Ser, galletitas Oreo" type="search"/>
+<input autocomplete="off" id="productSearch" placeholder="Buscar alimento, marca o comida..., yogur Ser, galletitas Oreo" type="search"/>
 <button class="button button-primary" id="searchProductButton" type="button">
             Buscar
           </button>
@@ -230,7 +230,7 @@
         NUEVO REGISTRO
       </p>
 <h2 id="mealModalTitle">
-        ¿Qué comiste?
+        Agregar comida
       </h2>
 <p class="modal-intro">
         Buscá el alimento que consumiste,
@@ -253,17 +253,25 @@
           ¿Qué alimento comiste?
         </label>
 <textarea autocomplete="off" id="mealDescription" placeholder="Ej: alfajor Milka" rows="2"></textarea>
-<div class="voice-entry">
-<button aria-pressed="false" class="button button-outline voice-button" id="voiceMealButton" type="button">
-            🎙 Dictar comida
+<div class="ct-entry-grid">
+<button id="scanButton" class="button ct-entry-card ct-entry-scan" type="button">Escanear código</button>
+<button id="voiceMealButton" aria-pressed="false" class="button ct-entry-card ct-entry-voice" type="button">Dictar comida</button>
+<button id="analyzeAIButton" class="button ct-entry-card ct-entry-ai" type="button">Analizar con IA</button>
+<button id="mealManualButton" class="button ct-entry-card ct-entry-manual" type="button">Registro manual</button>
+</div>
+<p id="voiceMealStatus" class="helper-text" role="status" aria-live="polite"></p>
+<div class="scanner-box" hidden="" id="scannerSection">
+<div id="reader"></div>
+<p aria-live="polite" class="helper-text" id="scannerStatus">
+            Preparando cámara...
+          </p>
+<button class="button button-soft" id="stopScanner" type="button">
+            Detener cámara
           </button>
-<span aria-live="polite" class="helper-text" id="voiceMealStatus" role="status">Podés describir tu comida usando la voz.</span>
 </div>
-<div class="phrase-actions">
-<button class="button button-primary" id="analyzePhraseButton" type="button">✦ Analizar comida completa</button>
-<span class="helper-text">Podés escribir o dictar varios alimentos juntos.</span>
-</div>
-<div class="phrase-actions"><button class="button button-outline" id="analyzeAIButton" type="button">✨ Analizar con IA (marcas y recetas)</button><span class="helper-text">Requiere iniciar el servidor y configurar Gemini.</span></div>
+<div class="scanned-product" hidden="" id="scannedProduct"></div>
+<div class="ct-recent"><h3>Alimentos recientes</h3><div id="mealRecentList"></div></div>
+<div class="phrase-actions"><button class="button button-primary" id="analyzePhraseButton" type="button">✦ Analizar comida completa</button><span class="helper-text">Analizá varios alimentos juntos sin usar IA externa.</span></div>
 <div aria-live="polite" class="phrase-analysis" hidden="" id="aiAnalysis"></div>
 <div aria-live="polite" class="phrase-analysis" hidden="" id="phraseAnalysis"></div>
 <!--
@@ -330,25 +338,6 @@
             ＋ Agregar alimento
           </button>
 </div>
-<!-- ESCÁNER -->
-<div class="scanner-tools">
-<button class="button button-outline" id="scanButton" type="button">
-            ▦ Escanear producto
-          </button>
-<span class="helper-text">
-            También podés usar el código de barras.
-          </span>
-</div>
-<div class="scanner-box" hidden="" id="scannerSection">
-<div id="reader"></div>
-<p aria-live="polite" class="helper-text" id="scannerStatus">
-            Preparando cámara...
-          </p>
-<button class="button button-soft" id="stopScanner" type="button">
-            Detener cámara
-          </button>
-</div>
-<div class="scanned-product" hidden="" id="scannedProduct"></div>
 <!-- RESUMEN NUTRICIONAL -->
 <div class="estimate-preview" hidden="" id="estimatePreview">
 <div>

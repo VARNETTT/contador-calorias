@@ -250,6 +250,28 @@
      VENTANAS MODALES
   ============================================ */
 
+  function renderMealRecent() {
+    const list = $("mealRecentList");
+    if (!list) return;
+    list.replaceChildren();
+    const seen = new Set();
+    for (const meal of [...meals].reverse()) {
+      for (const item of [...(meal.products || [])].reverse()) {
+        const product = products.find(p => p.id === item.productId) || item.recentProduct;
+        if (!product || !validNutrition(product)) continue;
+        const key = product.barcode || productLabel(product).toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        list.append(makeButton(productLabel(product) + "  +", "ct-recent-button", () => {
+          selectProduct(product);
+          $("selectedProductPanel")?.scrollIntoView({block:"nearest"});
+        }));
+        if (seen.size >= 5) return;
+      }
+    }
+    if (!seen.size) list.append(node("p", "helper-text", "Tus productos recientes aparecerán acá al guardar comidas."));
+  }
+
   function openModal(id) {
     const modal = $(id);
 
@@ -259,6 +281,7 @@
     modal.setAttribute("aria-hidden", "false");
 
     document.body.classList.add("modal-open");
+    if (id === "mealModal") renderMealRecent();
   }
 
   function closeModal(id) {
@@ -1392,6 +1415,7 @@ productSearchCache.set(cacheKey, { time: Date.now(), products: results });
       id: uid(),
 
       productId: selectedProduct.id,
+      recentProduct: { ...selectedProduct, image: "" },
 
       name: productLabel(selectedProduct),
 
@@ -2813,7 +2837,7 @@ productSearchCache.set(cacheKey, { time: Date.now(), products: results });
     }
     if (scannerStarting || scanner?.isScanning) return;
     scannerStarting = true;
-    if (section) section.hidden = false;
+    if (section) { section.hidden = false; section.scrollIntoView({block:"nearest"}); }
     setText("scannerStatus", "Iniciando cámara trasera...");
     const startedAt = performance.now();
     try {
@@ -3686,7 +3710,7 @@ productSearchCache.set(cacheKey, { time: Date.now(), products: results });
       voiceListening = false;
       button.classList.remove("is-listening");
       button.setAttribute("aria-pressed", "false");
-      button.textContent = "🎙 Dictar comida";
+      button.textContent = "Dictar comida";
       if (receivedFinal && capturedText) {
         analyzeFullMealPhrase();
       } else if (status.textContent.startsWith("Escuchando")) {
@@ -4517,6 +4541,8 @@ function renderSteps() {
         openModal("goalModal");
       }
     );
+
+    bindClick("mealManualButton", () => openProductForm());
 
     bindClick(
       "openProductModal",
