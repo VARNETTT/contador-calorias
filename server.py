@@ -11,6 +11,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from flask import Flask, jsonify, request
+import catalog
 
 app = Flask(__name__)
 app.config['MAX_CONTENT_LENGTH'] = 16 * 1024
@@ -452,7 +453,7 @@ def coach():
             error='Gemini devolvió una respuesta inválida.'
         ), 502
 
-OFF_FIELDS = 'code,product_name,product_name_es,generic_name_es,brands,nutriments,quantity,serving_size,product_quantity,product_quantity_unit,image_front_url,image_url,countries_tags'
+OFF_FIELDS = 'code,product_name,product_name_es,generic_name_es,brands,nutriments,quantity,serving_size,product_quantity,product_quantity_unit,image_front_url,image_url,countries_tags,categories_tags'
 OFF_BASE = 'https://world.openfoodfacts.org'
 OFF_HEADERS = {'User-Agent': 'CalorieTrack/1.0 (nutrition-tracker; contact: https://github.com/varnettt/contador-calorias)', 'Accept': 'application/json'}
 CACHE = {}
@@ -485,12 +486,16 @@ def off_get(path, params=None, timeout=12, attempts=2):
         if len(CACHE) >= 150:
             # Remove the oldest expiring entry rather than flushing all entries.
             CACHE.pop(min(CACHE, key=lambda key: CACHE[key][0]), None)
-        CACHE[url] = (time.monotonic() + 1800, data)
+        CACHE[url] = (time.monotonic() + (1800 if data.get("products") or data.get("status") == 1 else 20), data)
     return data
+
+def search_tokens(text):
+    aliases = {'alfajores':'alfajor','yogures':'yogur','yogurt':'yogur','galletitas':'galletita','huevos':'huevo'}
+    return {aliases.get(t,t) for t in _normalize_food(text)}
 
 def rank_off_products(query, items):
     """Prioritize Argentine products and complete nutrition, without inventing data."""
-    tokens = _normalize_food(query)
+    tokens = search_tokens(query)
     seen = set()
     scored = []
     for item in items:
@@ -500,9 +505,9 @@ def rank_off_products(query, items):
         if not name:
             continue
         brand = str(item.get('brands') or '')
-        words = _normalize_food(name + ' ' + brand)
+        words = search_tokens(name + ' ' + brand + ' ' + str(item.get('product_name') or '') + ' ' + ' '.join(item.get('categories_tags') or []))
         matched = len(tokens & words)
-        if tokens and matched == 0:
+        if tokens and not tokens.issubset(words):
             continue
         code = str(item.get('code') or '')
         identity = code or (name + '|' + brand).casefold()
@@ -534,8 +539,11 @@ def products_search():
     query = request.args.get('q', '').strip()
     if not 2 <= len(query) <= 100:
         return jsonify(error='Ingresá entre 2 y 100 caracteres.'), 400
+    shared = rank_off_products(query, catalog.search(search_tokens(query)))
+    if shared:
+        return jsonify(products=shared, source='shared_catalog')
     params = {
-        'search_terms': query,
+        'search_terms': ' '.join(sorted(search_tokens(query))),
         'search_simple': 1,
         'action': 'process',
         'json': 1,
@@ -545,11 +553,22 @@ def products_search():
     # Full-text search is only supported by the legacy search endpoint.
     # The v2 search endpoint ignores search_terms and is NOT a valid fallback.
     try:
-        data = off_get('/cgi/search.pl', params, timeout=10)
+        data = off_get('/cgi/search.pl', params, timeout=7, attempts=1)
         products = data.get('products')
         if not isinstance(products, list):
             raise ValueError('Invalid product list')
-        response = jsonify(products=rank_off_products(query, products), source='open_food_facts')
+        ranked = rank_off_products(query, products)
+        # One bounded alternative, only when the first query yields no exact matches.
+        if not ranked and len(search_tokens(query)) > 1:
+            alternative = dict(params, search_terms=' '.join(reversed(params['search_terms'].split())))
+            try:
+                extra = off_get('/cgi/search.pl', alternative, timeout=4, attempts=1)
+                ranked = rank_off_products(query, products + (extra.get('products') or []))
+            except (urllib.error.URLError, TimeoutError, ValueError, TypeError, OSError):
+                app.logger.warning('OFF alternative unavailable for %r', query[:40])
+                return jsonify(error='No se pudo completar la búsqueda alternativa.'), 503
+        catalog.save(ranked)
+        response = jsonify(products=ranked, source='open_food_facts')
         response.headers['Cache-Control'] = 'public, max-age=180'
         return response
     except urllib.error.HTTPError as error:
@@ -580,8 +599,13 @@ def products_barcode(code):
         return jsonify(error='Origen no autorizado.'), 403
     if not re.fullmatch(r'\d{8,14}', code):
         return jsonify(error='Código de barras inválido.'), 400
+    shared = catalog.barcode(code)
+    if shared:
+        return jsonify(status=1, product=shared, source='shared_catalog')
     try:
-        data = off_get('/api/v2/product/' + code + '.json', {'fields': OFF_FIELDS}, timeout=7)
+        data = off_get('/api/v2/product/' + code + '.json', {'fields': OFF_FIELDS}, timeout=7, attempts=1)
+        if data.get('status') == 1 and isinstance(data.get('product'), dict):
+            catalog.save([{**data['product'], 'code': code}])
         response = jsonify(data)
         response.headers['Cache-Control'] = 'public, max-age=300' if data.get('status') == 1 else 'public, max-age=60'
         return response
