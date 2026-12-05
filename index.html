@@ -12,7 +12,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;family=Manrope:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet"/>
 <link href="style.css?v=20261110meals1" rel="stylesheet"/>
 <script defer="" src="https://unpkg.com/html5-qrcode"></script>
-<script defer="" src="script.js?v=20261129meal2"></script>
+<script defer="" src="script.js?v=20261205catalog3"></script>
 <script defer="" src="calendar.js?v=20261109bundle"></script>
 <script defer="" src="coach.js?v=20261111mobilefix3"></script>
 <link href="coach-chat-fix.css?v=20261111mobilefix4" rel="stylesheet"/>
@@ -21,10 +21,10 @@
 <link href="auth.css?v=2" rel="stylesheet"/>
 <script defer="" src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script defer="" src="supabase-config.js"></script>
-<script defer="" src="auth.js?v=2"></script>
+<script defer="" src="auth.js?v=3"></script>
 <link href="floating-panels.css?v=1" rel="stylesheet"/>
 <script defer="" src="floating-panels.js?v=1"></script>
-<link rel="stylesheet" href="training.css?v=2"/><link rel="stylesheet" href="training-library.css?v=2"/><script defer src="training-core.js?v=1"></script><script defer src="training.js?v=2"></script><script defer src="training-library.js?v=2"></script><link rel="stylesheet" href="routine.css?v=1"><script defer src="routine-core.js?v=1"></script><script defer src="routine.js?v=1"></script><link rel="stylesheet" href="meal-entry.css?v=1"/><link rel="stylesheet" href="store-demo.css?v=1">
+<link rel="stylesheet" href="training.css?v=2"/><link rel="stylesheet" href="training-library.css?v=2"/><script defer src="training-core.js?v=1"></script><script defer src="training.js?v=2"></script><script defer src="training-library.js?v=2"></script><link rel="stylesheet" href="routine.css?v=1"><script defer src="routine-core.js?v=1"></script><script defer src="routine.js?v=1"></script><link rel="stylesheet" href="meal-entry.css?v=4"/><link rel="stylesheet" href="store-demo.css?v=1">
 </head>
 <body>
 <!-- ==========================
@@ -249,11 +249,12 @@
 <option value="Cena">Cena</option>
 <option value="Colación">Colación</option>
 </select>
-<!-- BUSCADOR AUTOMÁTICO -->
-<label for="mealDescription">
-          ¿Qué alimento comiste?
-        </label>
-<textarea autocomplete="off" id="mealDescription" placeholder="Ej: alfajor Milka" rows="2"></textarea>
+<div class="meal-product-search-section">
+<label for="mealDescription">Buscar alimento o marca</label>
+<div class="product-search-row"><textarea autocomplete="off" id="mealDescription" placeholder="Ej: alfajor Milka o arroz con huevo" rows="1"></textarea><button class="button button-outline" id="mealProductSearchButton" type="button">Buscar</button></div>
+<p aria-live="polite" class="helper-text" id="mealProductSearchStatus"></p>
+<div class="product-results" id="mealProductResults"></div>
+</div>
 <div class="ct-entry-grid">
 <button id="scanButton" class="button ct-entry-card ct-entry-scan" type="button">Escanear código</button>
 <button id="voiceMealButton" aria-pressed="false" class="button ct-entry-card ct-entry-voice" type="button">Dictar comida</button>
@@ -295,22 +296,6 @@
 <input name="portion" type="radio" value="abundante"/>
             Abundante
           </label>
-</div>
-<!-- BÚSQUEDA ADICIONAL -->
-<div class="meal-product-search-section">
-<h3>Buscar productos</h3>
-<p class="helper-text">
-            También podés buscar directamente
-            en la base de datos nutricional.
-          </p>
-<div class="product-search-row">
-<input autocomplete="off" id="mealProductSearch" placeholder="Nombre o marca del producto" type="search"/>
-<button class="button button-outline" id="mealProductSearchButton" type="button">
-              Buscar
-            </button>
-</div>
-<p aria-live="polite" class="helper-text" id="mealProductSearchStatus"></p>
-<div class="product-results" id="mealProductResults"></div>
 </div>
 <!-- PRODUCTO SELECCIONADO -->
 <div class="selected-product-panel" hidden="" id="selectedProductPanel">
@@ -491,6 +476,14 @@
         que no aparezca en el buscador.
       </p>
 <form id="productForm">
+<div class="form-two">
+<button type="button" class="button button-soft" id="productAIWeb">Buscar producto con IA</button>
+<button type="button" class="button button-soft" id="productAIPhoto">Fotografiar etiqueta</button>
+</div>
+<input type="file" id="productAIFile" accept="image/*" capture="environment" hidden/>
+<p id="productAIStatus" role="status"></p>
+<div id="productAISources"></div>
+<p class="modal-intro">Revisá los datos con el envase antes de guardar. También podés completar los campos manualmente.</p>
 <label for="newProductName">
           Nombre del producto
         </label>
@@ -549,6 +542,7 @@
             Mililitros (ml)
           </option>
 </select>
+<label><input id="newProductShare" type="checkbox"/> Compartir producto con el catálogo (requiere código de barras e iniciar sesión)</label>
 <p class="form-error" id="productError" role="alert"></p>
 <div class="modal-actions">
 <button class="button button-soft" data-close="product" type="button">

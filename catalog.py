@@ -7,10 +7,10 @@ def enabled():
     return bool(os.getenv('CATALOG_SUPABASE_URL') and os.getenv('CATALOG_SERVICE_ROLE_KEY'))
 
 def rest(path, payload=None):
-    base = os.environ['CATALOG_SUPABASE_URL'].rstrip('/')
+    base = os.environ['CATALOG_SUPABASE_URL'].rstrip('/').removesuffix('/rest/v1')
     key = os.environ['CATALOG_SERVICE_ROLE_KEY']
     req = urllib.request.Request(base + '/rest/v1/' + path, data=None if payload is None else json.dumps(payload, allow_nan=False).encode(), headers={'apikey':key,'Authorization':'Bearer '+key,'Content-Type':'application/json','Prefer':'resolution=ignore-duplicates,return=minimal'}, method='GET' if payload is None else 'POST')
-        try:
+    try:
         with urllib.request.urlopen(req, timeout=3) as response:
             body = response.read()
             return json.loads(body) if body else None
@@ -48,7 +48,7 @@ def clean(raw):
     for k in ('countries_tags','categories_tags'):
         if isinstance(raw.get(k),list): p[k]=[x[:150] for x in raw[k][:100] if isinstance(x,str)]
     if isinstance(raw.get('product_quantity'),(int,float)) and math.isfinite(raw['product_quantity']): p['product_quantity']=raw['product_quantity']
-    return {'barcode':code,'name':name[:300],'brand':str(raw.get('brands') or '')[:300],'search_text':' '.join([name,str(raw.get('product_name') or ''),str(raw.get('brands') or ''), ' '.join(p.get('categories_tags',[]))])[:5000],'product':p,'source':'open_food_facts'}
+    return {'barcode':code,'name':name[:300],'brand':str(raw.get('brands') or '')[:300],'search_text':' '.join([name,str(raw.get('product_name') or ''),str(raw.get('brands') or ''), code, ' '.join(p.get('categories_tags',[]))])[:5000],'product':p,'source':'open_food_facts'}
 
 def save(items):
     if not enabled(): return
@@ -68,3 +68,40 @@ def barcode(code):
         rows=rest('ct_catalog_products?select=product&barcode=eq.'+urllib.parse.quote(code)+'&limit=1')
         return rows[0]['product'] if rows else None
     except Exception as e: log.warning('Catalog barcode unavailable: %s',type(e).__name__); return None
+
+
+def verify_user(token):
+    if not enabled() or not token: return False
+    base = os.environ['CATALOG_SUPABASE_URL'].rstrip('/').removesuffix('/rest/v1')
+    req = urllib.request.Request(base + '/auth/v1/user', headers={'apikey':os.environ['CATALOG_SERVICE_ROLE_KEY'],'Authorization':'Bearer '+token})
+    try:
+        with urllib.request.urlopen(req, timeout=5) as response:
+            return bool(json.load(response).get('id'))
+    except urllib.error.HTTPError as e:
+        if e.code in (401,403): return False
+        raise
+
+def contribution(data):
+    if not isinstance(data,dict): return None
+    name, brand, code = (data.get(k) for k in ('name','brand','barcode'))
+    if not all(isinstance(x,str) for x in (name,brand,code)): return None
+    if not name.strip() or not brand.strip() or len(name)>300 or len(brand)>300 or not re.fullmatch(r'\d{8,14}',code): return None
+    unit=data.get('unit')
+    if unit not in ('g','ml'): return None
+    nutrients={}
+    for key,target,limit in [('kcal','energy-kcal_100g',1000),('protein','proteins_100g',100),('carbs','carbohydrates_100g',100),('fats','fat_100g',100)]:
+        value=data.get(key)
+        if value is None and key in ('carbs','fats'): continue
+        if isinstance(value,bool) or not isinstance(value,(int,float)) or not math.isfinite(value) or not 0<=value<=limit: return None
+        nutrients[target]=value
+    row=clean({'code':code,'product_name':name.strip(),'brands':brand.strip(),'nutriments':nutrients,'product_quantity_unit':unit})
+    if row:
+        row['source']='user_contribution'
+        row['product']['catalog_source']='user_contribution'
+    return row
+
+def save_contribution(row):
+    rest('ct_catalog_products?on_conflict=barcode',[row])
+    rows=rest('ct_catalog_products?select=product&barcode=eq.'+urllib.parse.quote(row['barcode'])+'&limit=1')
+    if not rows: raise RuntimeError('Catalog write not confirmed')
+    return rows[0]['product']

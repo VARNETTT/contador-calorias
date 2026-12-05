@@ -5,6 +5,7 @@
   const cfg = window.CALORIETRACK_SUPABASE || {};
   const configured = /^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/i.test(cfg.url || '') && /^sb_publishable_/.test(cfg.publishableKey || '');
   const client = configured && window.supabase?.createClient ? window.supabase.createClient(cfg.url, cfg.publishableKey) : null;
+  window.calorieCatalogToken = async () => { if (!client) return null; const {data,error}=await client.auth.getSession(); return error ? null : data?.session?.access_token || null; };
   let mode = 'login';
   let user = null;
   let busy = false;

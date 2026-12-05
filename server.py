@@ -12,6 +12,7 @@ import urllib.parse
 import urllib.request
 from flask import Flask, jsonify, request
 import catalog
+import product_ai
 
 app = Flask(__name__)
 app.config['MAX_CONTENT_LENGTH'] = 16 * 1024
@@ -25,7 +26,7 @@ def cors(response):
         response.headers['Access-Control-Allow-Origin'] = origin
         response.headers['Vary'] = 'Origin'
         response.headers['Access-Control-Allow-Methods'] = 'GET, POST, OPTIONS'
-        response.headers['Access-Control-Allow-Headers'] = 'Content-Type'
+        response.headers['Access-Control-Allow-Headers'] = 'Content-Type, Authorization'
     response.headers['X-Content-Type-Options'] = 'nosniff'
     return response
 
@@ -505,7 +506,7 @@ def rank_off_products(query, items):
         if not name:
             continue
         brand = str(item.get('brands') or '')
-        words = search_tokens(name + ' ' + brand + ' ' + str(item.get('product_name') or '') + ' ' + ' '.join(item.get('categories_tags') or []))
+        words = search_tokens(name + ' ' + brand + ' ' + str(item.get('product_name') or '') + ' ' + ' '.join(item.get('categories_tags') or []) + ' ' + str(item.get('code') or ''))
         matched = len(tokens & words)
         if tokens and not tokens.issubset(words):
             continue
@@ -613,6 +614,39 @@ def products_barcode(code):
         app.logger.warning('Open Food Facts barcode failed: %s', error)
         return jsonify(error='No se pudo consultar el código de barras.'), 502
     # ---------------------------------------
+
+@app.route('/api/products/contribute', methods=['POST','OPTIONS'])
+def contribute_product():
+    if request.method == 'OPTIONS': return '',204
+    if not authorized(): return jsonify(error='Origen no autorizado.'),403
+    if not catalog.enabled(): return jsonify(error='Catálogo no configurado.'),503
+    row=catalog.contribution(request.get_json(silent=True))
+    if not row: return jsonify(error='Revisá código, marca y valores nutricionales por 100 g/ml.'),400
+    token=request.headers.get('Authorization','')
+    try:
+        if not token.startswith('Bearer ') or not catalog.verify_user(token[7:]):
+            return jsonify(error='Iniciá sesión para aportar al catálogo.'),401
+        product=catalog.save_contribution(row)
+        return jsonify(product=product,source='shared_catalog')
+    except Exception as error:
+        app.logger.warning('Catalog contribution failed: %s status=%s',type(error).__name__,getattr(error,'code','unknown'))
+        return jsonify(error='No se pudo confirmar el guardado compartido. Intentá nuevamente.'),503
+
+@app.route('/api/products/ai-draft', methods=['POST','OPTIONS'])
+def product_ai_draft():
+    if request.method == 'OPTIONS': return '',204
+    if not authorized(): return jsonify(error='Origen no autorizado.'),403
+    request.max_content_length = 1500000
+    token=request.headers.get('Authorization','')
+    try:
+        if not token.startswith('Bearer ') or not catalog.verify_user(token[7:]):
+            return jsonify(error='Iniciá sesión para usar IA.'),401
+        return jsonify(draft=product_ai.draft(request.get_json(silent=True)))
+    except ValueError as error:
+        return jsonify(error=str(error)),422
+    except Exception as error:
+        app.logger.warning('Product AI unavailable: %s status=%s',type(error).__name__,getattr(error,'code','unknown'))
+        return jsonify(error='No se pudo consultar la IA. Probá con la etiqueta o carga manual.'),503
 
 if __name__ == '__main__':
     app.run(host='0.0.0.0', port=int(os.getenv('PORT', '5000')))

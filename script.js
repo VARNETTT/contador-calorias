@@ -245,31 +245,77 @@
   };
 
   let instantTimer = null;
+  let mealSearchTimer = null;
+  let lastMealOnline = 0;
 
   /* ============================================
      VENTANAS MODALES
   ============================================ */
 
+  const libraryKey = "calorietrack_food_library_v1";
+  let libraryTab = "Recientes";
+  let recipeEditor = null;
+  const libraryRead = () => { try { return JSON.parse(localStorage.getItem(libraryKey)) || {favorites:[],recipes:[]}; } catch { return {favorites:[],recipes:[]}; } };
+  function librarySave(data) { try { localStorage.setItem(libraryKey, JSON.stringify(data)); return true; } catch { alert("No hay espacio suficiente para guardar. Probá una foto más pequeña."); return false; } }
+  function favoriteProduct(product) {
+    if (!product || !validNutrition(product)) return;
+    const data = libraryRead(), key = productKey(product);
+    const index = data.favorites.findIndex(p => productKey(p) === key);
+    if (index >= 0) data.favorites.splice(index,1); else data.favorites.push({...product});
+    if (librarySave(data)) { renderMealRecent(); refreshFavorite(); }
+  }
+  function refreshFavorite() {
+    const btn = $("favoriteSelected");
+    if (btn && selectedProduct) btn.textContent = libraryRead().favorites.some(p=>productKey(p)===productKey(selectedProduct)) ? "♥ Quitar favorito" : "♡ Guardar favorito";
+  }
+  function recipeTotals(items, portions) {
+    return Object.fromEntries(["calories","protein","carbs","fats"].map(k=>[k,items.every(i=>nonnegative(i[k])) ? items.reduce((n,i)=>n+num(i[k]),0)/portions : null]));
+  }
+  function recipeText(t) { return ["calories","protein","carbs","fats"].map((k,i)=>`${["","P · ","C · ","G · "][i]}${t[k]===null?"Sin datos":fmt(t[k])+ (i?" g":" kcal")}`).join(" · "); }
+  function startRecipe(items=[], existing=null) {
+    recipeEditor = existing ? JSON.parse(JSON.stringify(existing)) : {id:uid(),name:"",portions:1,photo:"",items:JSON.parse(JSON.stringify(items))};
+    libraryTab="Recetas"; renderMealRecent();
+  }
   function renderMealRecent() {
-    const list = $("mealRecentList");
-    if (!list) return;
-    list.replaceChildren();
-    const seen = new Set();
-    for (const meal of [...meals].reverse()) {
-      for (const item of [...(meal.products || [])].reverse()) {
-        const product = products.find(p => p.id === item.productId) || item.recentProduct;
-        if (!product || !validNutrition(product)) continue;
-        const key = product.barcode || productLabel(product).toLowerCase();
-        if (seen.has(key)) continue;
-        seen.add(key);
-        list.append(makeButton(productLabel(product) + "  +", "ct-recent-button", () => {
-          selectProduct(product);
-          $("selectedProductPanel")?.scrollIntoView({block:"nearest"});
-        }));
-        if (seen.size >= 5) return;
+    const list = $("mealRecentList"); if (!list) return;
+    list.replaceChildren(); const data=libraryRead();
+    const tabs=node("div","ct-library-tabs");
+    for(const tab of ["Recientes","Favoritos","Recetas"]) { const btn=makeButton(tab,"ct-library-tab",()=>{libraryTab=tab;recipeEditor=null;renderMealRecent();}); btn.setAttribute("aria-pressed",String(tab===libraryTab));tabs.append(btn); }
+    list.append(tabs);
+    if(recipeEditor && libraryTab==="Recetas") { renderRecipeEditor(list); return; }
+    const search=node("input","ct-library-search"); search.type="search";search.placeholder="Buscar en "+libraryTab.toLowerCase();search.setAttribute("aria-label",search.placeholder); list.append(search);
+    const rows=node("div","ct-library-rows");list.append(rows);
+    const recent=[]; const seen=new Set();
+    for(const meal of [...meals].reverse()) for(const item of [...(meal.products||[])].reverse()) { const p=products.find(p=>p.id===item.productId)||item.recentProduct; if(p&&validNutrition(p)&&!seen.has(productKey(p))) {seen.add(productKey(p));recent.push(p);} }
+    function draw(){ rows.replaceChildren(); const q=normalize(search.value); const entries=libraryTab==="Recetas"?data.recipes:libraryTab==="Favoritos"?data.favorites:recent.slice(0,20);
+      for(const entry of entries.filter(e=>normalize(libraryTab==="Recetas"?e.name:productLabel(e)).includes(q))) {
+        const card=node("div","ct-library-card"), info=node("div","ct-library-info"), actions=node("div","ct-library-actions");
+        if(libraryTab==="Recetas") {
+          if(entry.photo && /^data:image\/(jpeg|png|webp);base64,/.test(entry.photo)){const img=node("img","ct-recipe-photo");img.src=entry.photo;img.alt="";card.append(img);}
+          info.append(node("strong","",entry.name),node("small","",recipeText(recipeTotals(entry.items,entry.portions))));
+          actions.append(makeButton("＋", "ct-library-action",()=>{if(selectedProduct||aiDraft.length||phraseDraft.length){setText("mealError","Confirmá primero el alimento o análisis pendiente.");return;} const count=prompt("¿Cuántas porciones consumiste?","1");if(count===null)return;const n=Number(count.replace(",","."));if(!Number.isFinite(n)||n<=0||n>100){alert("Ingresá una cantidad válida.");return;} const t=recipeTotals(entry.items,entry.portions/n);mealProducts.push({id:uid(),productId:null,name:entry.name,amount:n,unit:"porciones",...t});updatePreview();setText("mealError","");}),makeButton("Editar","ct-library-action",()=>startRecipe([],entry)),makeButton("Duplicar","ct-library-action",()=>{const d=libraryRead();d.recipes.push({...entry,id:uid(),name:entry.name+" (copia)"});if(librarySave(d))renderMealRecent();}),makeButton("Eliminar","ct-library-action",()=>{if(confirm("¿Eliminar esta receta?")){const d=libraryRead();d.recipes=d.recipes.filter(r=>r.id!==entry.id);if(librarySave(d))renderMealRecent();}}));
+        } else {info.append(node("strong","",productLabel(entry)),node("small","",`${fmt(entry.kcal)} kcal / 100 ${entry.unit||"g"}`));actions.append(makeButton("＋","ct-library-action",()=>{selectProduct(entry);$("selectedProductPanel")?.scrollIntoView({block:"nearest"});}),makeButton(data.favorites.some(p=>productKey(p)===productKey(entry))?"♥":"♡","ct-library-action",()=>favoriteProduct(entry)));}
+        card.append(info,actions);rows.append(card);
       }
-    }
-    if (!seen.size) list.append(node("p", "helper-text", "Tus productos recientes aparecerán acá al guardar comidas."));
+      if(!rows.children.length)rows.append(node("p","helper-text","No hay elementos para mostrar."));
+    } search.addEventListener("input",draw);draw();
+    if(libraryTab==="Recetas")list.append(makeButton("＋ Crear nueva receta","ct-recent-button",()=>startRecipe(mealProducts)));
+  }
+  function renderRecipeEditor(root){
+    const r=recipeEditor; const panel=node("div","ct-recipe-editor");root.append(panel);panel.append(node("h3","","Nueva receta / editar"));
+    const field=(label,value,type="text")=>{const l=node("label","ct-recipe-field",label), input=node("input");input.type=type;input.value=value;l.append(input);panel.append(l);return input;};
+    const name=field("Nombre",r.name);name.addEventListener("input",()=>r.name=name.value);
+    const portions=field("Porciones",r.portions,"number");portions.min="1";portions.max="1000";portions.step="1";
+    const photo=field("Fotografía opcional","","file");photo.accept="image/jpeg,image/png,image/webp";
+    photo.addEventListener("change",()=>{const f=photo.files[0];if(!f)return;if(!/^image\/(jpeg|png|webp)$/.test(f.type)||f.size>5000000){alert("Elegí una imagen JPG, PNG o WebP de hasta 5 MB.");return;}const reader=new FileReader();reader.onload=()=>{if(recipeEditor!==r)return;const img=new Image();img.onload=()=>{if(recipeEditor!==r)return;const canvas=document.createElement("canvas"),scale=Math.min(1,640/Math.max(img.width,img.height));canvas.width=Math.max(1,Math.round(img.width*scale));canvas.height=Math.max(1,Math.round(img.height*scale));canvas.getContext("2d").drawImage(img,0,0,canvas.width,canvas.height);r.photo=canvas.toDataURL("image/jpeg",.75);renderMealRecent();};img.src=reader.result;};reader.readAsDataURL(f);});
+    if(r.photo){const img=node("img","ct-recipe-photo");img.src=r.photo;img.alt="Foto de receta";panel.append(img,makeButton("Quitar foto","ct-library-action",()=>{r.photo="";renderMealRecent();}));}
+    const total=node("p","ct-recipe-total"); const refresh=()=>{total.textContent=recipeText(recipeTotals(r.items,Math.max(1,r.portions||1)));};portions.addEventListener("input",()=>{r.portions=Number(portions.value);refresh();});
+    panel.append(node("h3","","Ingredientes"));
+    r.items.forEach((item,i)=>{const row=node("div","ct-library-card");row.append(node("span","",`${item.name} · ${fmt(item.amount)} ${item.unit}`),makeButton("Quitar","ct-library-action",()=>{r.items.splice(i,1);renderMealRecent();}));panel.append(row);});
+    panel.append(makeButton("Importar ingredientes de la comida actual","ct-recent-button",()=>{r.items=JSON.parse(JSON.stringify(mealProducts));renderMealRecent();}));
+    const ingredient=field("Ingrediente manual",""), amount=field("Cantidad (g)","100","number"), kcal=field("Calorías de esa cantidad","","number"), protein=field("Proteínas (g)","","number"), carbs=field("Carbohidratos (g, opcional)","","number"), fats=field("Grasas (g, opcional)","","number");
+    panel.append(makeButton("＋ Agregar ingrediente","ct-recent-button",()=>{if(!ingredient.value.trim()||!positive(amount.value)||!nonnegative(kcal.value)||!nonnegative(protein.value)||[carbs,fats].some(x=>x.value!==""&&!nonnegative(x.value))){alert("Revisá los datos del ingrediente.");return;}r.items.push({name:ingredient.value.trim(),amount:num(amount.value),unit:"g",calories:num(kcal.value),protein:num(protein.value),carbs:carbs.value===""?null:num(carbs.value),fats:fats.value===""?null:num(fats.value)});renderMealRecent();}),total);refresh();
+    panel.append(makeButton("Guardar receta","ct-recent-button",()=>{if(!r.name.trim()||!Number.isInteger(r.portions)||r.portions<1||r.portions>1000||!r.items.length){alert("Ingresá nombre, porciones válidas y al menos un ingrediente.");return;}const d=libraryRead();d.recipes=d.recipes.filter(x=>x.id!==r.id);d.recipes.push(r);if(librarySave(d)){recipeEditor=null;renderMealRecent();}}),makeButton("Cancelar","ct-library-action",()=>{recipeEditor=null;renderMealRecent();}));
   }
 
   function openModal(id) {
@@ -297,6 +343,8 @@
     }
 
     if (id === "mealModal") {
+      clearTimeout(mealSearchTimer);
+      ++searchCounters.meal;
       stopScanner();
       stopVoiceRecognition();
     }
@@ -389,7 +437,7 @@
         : "g",
 
       portion: 100,
-      source: "openfoodfacts",
+      source: raw.catalog_source === "user_contribution" ? "user_contribution" : "openfoodfacts",
 
       image: safeImage(
         raw.image_front_url ||
@@ -409,6 +457,7 @@
 
       unitWeight: null,
 
+      searchCategory: (raw.categories_tags || []).join(" "),
       countries: Array.isArray(raw.countries_tags)
         ? raw.countries_tags
         : []
@@ -469,22 +518,52 @@
      BUSCAR PRODUCTOS GUARDADOS
   ============================================ */
 
-  function localSearch(query) {
-    const terms = normalize(query)
-      .split(" ")
-      .filter(Boolean);
-
-    return products.filter(product => {
-      const text = normalize(
-        `${product.name} ` +
-        `${product.brand} ` +
-        `${product.barcode}`
-      );
-
-      return terms.every(term =>
-        text.includes(term)
-      );
+  // Catálogo externo separado de los productos personales.
+  const offCatalog = new Map();
+  const catalogReady = new Promise(resolve => {
+    if (!globalThis.indexedDB) { resolve(null); return; }
+    try {
+      const req = indexedDB.open("calorietrack_off_catalog", 1);
+      req.onupgradeneeded = () => req.result.createObjectStore("products", {keyPath:"key"});
+      req.onerror = req.onblocked = () => resolve(null);
+      req.onsuccess = () => {
+        const db = req.result;
+        const read = db.transaction("products").objectStore("products").getAll();
+        read.onsuccess = () => { for (const row of read.result) if (!offCatalog.has(row.key)) offCatalog.set(row.key,row); resolve(db); };
+        read.onerror = () => resolve(db);
+      };
+    } catch { resolve(null); }
+  });
+  function rememberOFF(list) {
+    const rows = list.filter(p => p && validNutrition(p)).map(product => ({key:productKey(product),product,at:Date.now()}));
+    for (const row of rows) offCatalog.set(row.key,row);
+    catalogReady.then(db => {
+      const excess = [...offCatalog.values()].sort((a,b)=>a.at-b.at).slice(0,Math.max(0,offCatalog.size-5000));
+      for (const row of excess) offCatalog.delete(row.key);
+      if (!db) return;
+      try { const store = db.transaction("products","readwrite").objectStore("products"); for (const row of rows) store.put(row); for (const row of excess) store.delete(row.key); } catch (e) { console.warn("Caché OFF",e); }
     });
+  }
+  function nearWord(a,b) {
+    if (b.includes(a)) return true;
+    if (a.length < 5 || Math.abs(a.length-b.length)>1) return false;
+    let i=0,j=0,errors=0;
+    while(i<a.length && j<b.length) { if(a[i]===b[j]) {i++;j++;continue;} if(++errors>1)return false; if(a.length>=b.length)i++; if(b.length>=a.length)j++; }
+    return errors+(a.length-i)+(b.length-j)<=1;
+  }
+  function searchTerms(text) {
+    return normalize(text).split(/[^a-z0-9]+/).filter(t=>t && !["de","del","la","el","los","las","con"].includes(t)).map(t=>({alfajores:"alfajor",yogures:"yogur",yogurt:"yogur",galletitas:"galletita",huevos:"huevo"}[t] || t));
+  }
+  function matchesSearch(product, terms) {
+    const words=searchTerms(`${product.name} ${product.brand} ${product.barcode} ${product.searchCategory || ""}`);
+    return terms.every(t=>words.some(w=>nearWord(t,w)));
+  }
+  function localSearch(query) {
+    const terms = searchTerms(query);
+    if (!terms.length) return [];
+    return uniqueProducts([...products,...Array.from(offCatalog.values(),r=>r.product)])
+      .map(product=>{const text=normalize(`${product.name} ${product.brand} ${product.barcode}`); const words=text.split(" "); return {product,exact:terms.every(t=>text.includes(t)),match:matchesSearch(product,terms)};})
+      .filter(r=>r.match).sort((a,b)=>Number(b.exact)-Number(a.exact)).slice(0,40).map(r=>r.product);
   }
 
   /* ============================================
@@ -494,9 +573,7 @@
   const pendingProductSearches = new Map();
   const CACHE_DURATION = 10 * 60 * 1000;
   async function searchOFF(query) {
-    const terms = normalize(query)
-      .split(" ")
-      .filter(Boolean);
+    const terms = searchTerms(query);
 
     if (!terms.length) {
       return [];
@@ -506,7 +583,7 @@
     const cacheKey = normalize(query);
 const cached = productSearchCache.get(cacheKey);
 
-if (cached && Date.now() - cached.time < CACHE_DURATION) {
+if (cached && cached.products.length && Date.now() - cached.time < CACHE_DURATION) {
   return cached.products;
 }
 
@@ -566,12 +643,13 @@ if (cached && Date.now() - cached.time < CACHE_DURATION) {
       });
 
    const results = ranked
-  .filter(result => result.score >= 20)
+  .filter(result => matchesSearch(result.product, terms))
   .sort((a, b) => b.score - a.score)
   .slice(0, 40)
   .map(result => result.product);
 
-productSearchCache.set(cacheKey, { time: Date.now(), products: results });
+rememberOFF(results);
+    if (results.length && !data.warning) productSearchCache.set(cacheKey, { time: Date.now(), products: results });
       // Prevent unlimited growth while keeping recent queries fast.
       if (productSearchCache.size > 60) {
         productSearchCache.delete(productSearchCache.keys().next().value);
@@ -592,8 +670,7 @@ productSearchCache.set(cacheKey, { time: Date.now(), products: results });
 
   const barcodeCache = new Map();
   async function lookupBarcode(code) {
-    const cached = barcodeCache.get(code);
-    if (cached && Date.now() - cached.at < 30 * 60 * 1000) return cached.product;
+    await catalogReady;
     const local = products.find(
       product => product.barcode === code
     );
@@ -603,6 +680,8 @@ productSearchCache.set(cacheKey, { time: Date.now(), products: results });
       return local;
     }
 
+    const known = offCatalog.get(`code:${code}`)?.product;
+    if (known) return known;
     const data = await fetchJSON(
       `${AI_API}/api/products/barcode/` +
       `${encodeURIComponent(code)}`
@@ -611,7 +690,7 @@ productSearchCache.set(cacheKey, { time: Date.now(), products: results });
     const found = data.status === 1
       ? fromOFF({ ...data.product, code })
       : null;
-    barcodeCache.set(code, { at: Date.now(), product: found });
+    if (found) rememberOFF([found]);
     return found;
   }
 
@@ -857,9 +936,10 @@ productSearchCache.set(cacheKey, { time: Date.now(), products: results });
     }
 
     list.forEach(product => {
-      root.append(
-        createProductCard(product)
-      );
+      if (id === "mealProductResults") {
+        const item = createInstantItem(product, true);
+        root.append(item);
+      } else root.append(createProductCard(product));
     });
   }
 
@@ -937,8 +1017,9 @@ productSearchCache.set(cacheKey, { time: Date.now(), products: results });
   ============================================ */
 
   async function searchProducts(inMeal = false) {
+    if (inMeal) clearTimeout(mealSearchTimer);
     const inputId = inMeal
-      ? "mealProductSearch"
+      ? "mealDescription"
       : "productSearch";
 
     const resultsId = inMeal
@@ -966,16 +1047,22 @@ productSearchCache.set(cacheKey, { time: Date.now(), products: results });
 
     const sequence = ++searchCounters[kind];
 
+    await catalogReady;
+    if (sequence !== searchCounters[kind]) return;
     const local = localSearch(query);
-
+    if (inMeal && typeof PHRASE_FOODS !== "undefined") {
+      const generic = PHRASE_FOODS.find(f=>normalize(f[0])===normalize(query));
+      if (generic) local.unshift({id:uid(),name:generic[1],brand:"",barcode:"",kcal:generic[2],protein:generic[3],portion:generic[4],unit:generic[5],source:"local",countries:[]});
+    }
     renderProductResults(resultsId, local);
 
     setText(
       statusId,
-      "Buscando productos..."
+      local.length ? "Resultados guardados · ampliando búsqueda..." : "Buscando productos..."
     );
 
     try {
+      if (inMeal) lastMealOnline = Date.now();
       const remote = await searchOFF(query);
 
       if (sequence !== searchCounters[kind]) {
@@ -1017,7 +1104,7 @@ productSearchCache.set(cacheKey, { time: Date.now(), products: results });
      SUGERENCIAS AUTOMÁTICAS
   ============================================ */
 
-  function createInstantItem(product) {
+  function createInstantItem(product, commercial = false) {
     const item = makeButton(
       "",
       "instant-food-item",
@@ -1025,7 +1112,12 @@ productSearchCache.set(cacheKey, { time: Date.now(), products: results });
         // Evitar duplicar el alimento seleccionado
         // al guardar la comida.
 
-        $("mealDescription").value = "";
+        if (commercial) {
+          clearTimeout(mealSearchTimer); ++searchCounters.meal;
+          $("mealDescription").value = "";
+          $("mealProductResults").replaceChildren();
+          setText("mealProductSearchStatus", "");
+        } else $("mealDescription").value = "";
 
         $("instantFoodResults")
           .replaceChildren();
@@ -1192,23 +1284,11 @@ productSearchCache.set(cacheKey, { time: Date.now(), products: results });
     updatePreview();
     if (text.length < 3) {
       $("instantFoodResults")?.replaceChildren();
+    clearTimeout(mealSearchTimer); ++searchCounters.meal; $("mealProductResults")?.replaceChildren(); setText("mealProductSearchStatus", "");
       return;
     }
-    const local = localSearch(text);
-    renderInstantResults(local);
-    // No buscar online listas de comidas, cantidades o recetas.
-    const isPhrase = /[,;\n+]|\b(?:huevos?|tostadas?|gramos?|cucharadas?|com[ií]|tom[eé]|desayun[eé]|almorc[eé])\b/i.test(text) && /\b(?:y|con|\d+)\b/i.test(text);
-    const wordCount = text.split(/\s+/).length;
-    if (isPhrase || wordCount > 5 || text.length > 65 || text.length < 4) return;
-    instantTimer = setTimeout(async () => {
-      if (sequence !== searchCounters.instant) return;
-      // Intervalo mínimo entre consultas remotas de sugerencias.
-      const wait = Math.max(0, 2500 - (Date.now() - lastInstantOnlineAt));
-      if (wait) await new Promise(resolve => setTimeout(resolve, wait));
-      if (sequence !== searchCounters.instant) return;
-      lastInstantOnlineAt = Date.now();
-      await instantSearch(text);
-    }, 500);
+    $("instantFoodResults")?.replaceChildren();
+    clearTimeout(mealSearchTimer); ++searchCounters.meal; $("mealProductResults")?.replaceChildren(); setText("mealProductSearchStatus", "");
   }
   function selectProduct(product) {
     if (!product) return;
@@ -1222,6 +1302,7 @@ productSearchCache.set(cacheKey, { time: Date.now(), products: results });
     }
 
     selectedProduct = product;
+    refreshFavorite();
 
     const panel = $("selectedProductPanel");
 
@@ -1445,6 +1526,7 @@ productSearchCache.set(cacheKey, { time: Date.now(), products: results });
     }
 
     $("instantFoodResults")?.replaceChildren();
+    clearTimeout(mealSearchTimer); ++searchCounters.meal; $("mealProductResults")?.replaceChildren(); setText("mealProductSearchStatus", "");
 
     setText("mealError", "");
 
@@ -1502,6 +1584,7 @@ productSearchCache.set(cacheKey, { time: Date.now(), products: results });
     );
 
     $("instantFoodResults")?.replaceChildren();
+    clearTimeout(mealSearchTimer); ++searchCounters.meal; $("mealProductResults")?.replaceChildren(); setText("mealProductSearchStatus", "");
 
     updatePreview();
   }
@@ -1731,7 +1814,7 @@ productSearchCache.set(cacheKey, { time: Date.now(), products: results });
     const remove = makeButton("×", "meal-delete-v2", () => deleteMeal(meal.id));
     remove.setAttribute("aria-label", `Eliminar ${meal.description || typeName}`);
     remove.title = "Eliminar registro";
-    actions.append(remove);
+    actions.append(makeButton("Guardar receta", "ct-library-action", () => { openModal("mealModal"); startRecipe(meal.products || []); }), remove);
     card.append(main, actions);
     return card;
   }
@@ -2601,6 +2684,46 @@ productSearchCache.set(cacheKey, { time: Date.now(), products: results });
      ABRIR FORMULARIO DE PRODUCTO
   ============================================ */
 
+  let productAIGeneration = 0;
+  let productAIBusy = false;
+  async function productAI(mode, file) {
+    if (productAIBusy) return;
+    const code = $("newProductBarcode").value.trim();
+    if (!/^\d{8,14}$/.test(code)) { setText("productAIStatus", "Ingresá o escaneá el código de barras primero."); return; }
+    const generation = ++productAIGeneration;
+    productAIBusy = true;
+    setText("productAIStatus", "Consultando IA…");
+    try {
+      const token = await window.calorieCatalogToken?.();
+      if (!token) throw new Error("Iniciá sesión para usar IA.");
+      const payload = {mode, barcode:code};
+      if (mode === "photo") {
+        const bitmap = await createImageBitmap(file);
+        const canvas = document.createElement("canvas");
+        const scale = Math.min(1, 1600 / Math.max(bitmap.width,bitmap.height));
+        canvas.width = Math.max(1,Math.round(bitmap.width*scale)); canvas.height = Math.max(1,Math.round(bitmap.height*scale));
+        canvas.getContext("2d").drawImage(bitmap,0,0,canvas.width,canvas.height); bitmap.close();
+        payload.mime = "image/jpeg"; payload.image = canvas.toDataURL(payload.mime,0.82).split(",")[1];
+        if (payload.image.length > 1333333) throw new Error("Foto demasiado grande. Probá otra foto.");
+      }
+      const response = await fetch(`${AI_API}/api/products/ai-draft`,{method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${token}`},body:JSON.stringify(payload),signal:AbortSignal.timeout(29000)});
+      const data = await response.json();
+      if (!response.ok || !data.draft) throw new Error(data.error || "No se encontraron datos fiables.");
+      if (generation !== productAIGeneration || $("newProductBarcode").value.trim() !== code || $("productModal").getAttribute("aria-hidden") === "true") return;
+      const d = data.draft;
+      if (!window.confirm("¿Completar el formulario con los datos sugeridos? Revisalos antes de guardar.")) {setText("productAIStatus","Datos no aplicados.");return;}
+      for (const [id,key] of Object.entries({newProductName:"name",newProductBrand:"brand",newProductCalories:"kcal",newProductProtein:"protein",newProductCarbs:"carbs",newProductFats:"fats"})) {
+        if (d[key] !== null && d[key] !== "" && d[key] !== undefined) $(id).value = d[key];
+        else if (["kcal","protein","carbs","fats"].includes(key)) $(id).value = "";
+      }
+      $("newProductUnit").value = d.unit; $("newProductReference").value = "100"; updateReference();
+      const sources = $("productAISources"); sources.replaceChildren();
+      for (const url of d.sources || []) { if (!url.startsWith("https://")) continue; const a = document.createElement("a"); a.href=url; a.target="_blank"; a.rel="noopener noreferrer"; a.textContent="Consultar fuente de IA"; sources.append(a,document.createElement("br")); }
+      setText("productAIStatus","Borrador de IA: verificá los valores con el envase. No se guardó todavía.");
+    } catch(error) { if(generation===productAIGeneration) setText("productAIStatus",error.message || "No se pudo consultar IA. Completá manualmente."); }
+    finally { productAIBusy=false; }
+  }
+
   function openProductForm(
     barcode = "",
     product = null
@@ -2614,7 +2737,11 @@ productSearchCache.set(cacheKey, { time: Date.now(), products: results });
       return;
     }
 
+    productAIGeneration++;
+    setText("productAIStatus", "");
+    $("productAISources")?.replaceChildren();
     form.reset();
+    if ($("newProductShare")) $("newProductShare").checked = Boolean(barcode);
 
     const barcodeInput = $("newProductBarcode");
     const nameInput = $("newProductName");
@@ -2668,7 +2795,7 @@ productSearchCache.set(cacheKey, { time: Date.now(), products: results });
      GUARDAR PRODUCTO PERSONALIZADO
   ============================================ */
 
-  function saveManualProduct(event) {
+  async function saveManualProduct(event) {
     event.preventDefault();
 
     const name = String(
@@ -2791,6 +2918,26 @@ productSearchCache.set(cacheKey, { time: Date.now(), products: results });
        GUARDAR EN CATÁLOGO
     ------------------------------------------ */
 
+    if ($("newProductShare")?.checked && !barcode) { setText("productError", "Ingresá el código de barras para compartir."); return; }
+    if (barcode && $("newProductShare")?.checked) {
+      if (!brand) { setText("productError", "Ingresá la marca para compartir el producto."); return; }
+      const submit = $("productForm").querySelector('[type="submit"]');
+      if (submit.disabled) return;
+      submit.disabled = true;
+      try {
+        const token = await window.calorieCatalogToken?.();
+        if (!token) throw new Error("Iniciá sesión para compartir el producto. Podés desmarcar la opción para guardarlo solo en este dispositivo.");
+        const response = await fetch(`${AI_API}/api/products/contribute`, {method:"POST", headers:{"Content-Type":"application/json",Authorization:`Bearer ${token}`}, body:JSON.stringify({name,brand,barcode,kcal:product.kcal,protein:product.protein,carbs:product.carbs,fats:product.fats,unit}),signal:AbortSignal.timeout(15000)});
+        const data = await response.json();
+        if (!response.ok || !data.product) throw new Error(data.error || "No se confirmó el guardado compartido.");
+        const saved = fromOFF(data.product);
+        if (!saved || !validNutrition(saved)) throw new Error("Respuesta nutricional inválida.");
+        Object.assign(product,saved);
+        rememberOFF([saved]);
+        productSearchCache.clear();
+      } catch(error) { setText("productError",error.message || "No se pudo guardar en Supabase."); return; }
+      finally { submit.disabled = false; }
+    }
     if (!storeProduct(product)) {
       setText(
         "productError",
@@ -2941,7 +3088,7 @@ productSearchCache.set(cacheKey, { time: Date.now(), products: results });
         node(
           "p",
           "",
-          "Buscando producto en Open Food Facts..."
+          "Buscando en nuestro catálogo y fuentes externas..."
         )
       );
 
@@ -2967,9 +3114,9 @@ productSearchCache.set(cacheKey, { time: Date.now(), products: results });
           ),
 
           makeButton(
-            "Crear producto",
+            "Buscar con IA o registrar",
             "button button-primary",
-            () => openProductForm(barcode)
+            () => {openProductForm(barcode); productAI("web");}
           ),
           makeButton("Volver a escanear", "button button-soft", startScanner)
         );
@@ -3046,7 +3193,8 @@ productSearchCache.set(cacheKey, { time: Date.now(), products: results });
       if (box) {
         box.hidden = false;
         box.replaceChildren(
-          node("p", "", "La consulta falló; el producto no se guardó."),
+          node("p", "", "La consulta falló. Podés registrar el producto con su etiqueta nutricional."),
+          makeButton("Buscar con IA o registrar", "button button-primary", () => {openProductForm(barcode); productAI("web");}),
           makeButton("Volver a escanear", "button button-primary", startScanner)
         );
       }
@@ -3896,6 +4044,7 @@ productSearchCache.set(cacheKey, { time: Date.now(), products: results });
         const description = $("mealDescription");
         if (description) description.value = "";
         $("instantFoodResults")?.replaceChildren();
+    clearTimeout(mealSearchTimer); ++searchCounters.meal; $("mealProductResults")?.replaceChildren(); setText("mealProductSearchStatus", "");
         setText("mealError", ""); updatePreview();
       });
       root.append(add);
@@ -3919,6 +4068,7 @@ productSearchCache.set(cacheKey, { time: Date.now(), products: results });
   }
 
   async function analyzeFullMealPhrase() {
+    clearTimeout(mealSearchTimer); ++searchCounters.meal; $("mealProductResults")?.replaceChildren(); setText("mealProductSearchStatus", "");
     resetAnalysisReview();
     const revision = analysisRevision;
     const input = $("mealDescription");
@@ -4256,6 +4406,7 @@ amountInput.style.cssText = `
     }
 
     $("instantFoodResults")?.replaceChildren();
+    clearTimeout(mealSearchTimer); ++searchCounters.meal; $("mealProductResults")?.replaceChildren(); setText("mealProductSearchStatus", "");
 
     setText("mealError", "");
     updatePreview();
@@ -4542,7 +4693,11 @@ function renderSteps() {
       }
     );
 
+    bindClick("favoriteSelected", () => favoriteProduct(selectedProduct));
     bindClick("mealManualButton", () => openProductForm());
+    bindClick("productAIWeb", () => productAI("web"));
+    bindClick("productAIPhoto", () => $("productAIFile").click());
+    $("productAIFile")?.addEventListener("change", event => {const file=event.target.files?.[0]; if(file) productAI("photo",file); event.target.value="";});
 
     bindClick(
       "openProductModal",
@@ -4632,6 +4787,7 @@ document.addEventListener("click", event => {
       const statusId = inMeal ? "mealProductSearchStatus" : "productSearchStatus";
       input.addEventListener("input", () => {
         ++searchCounters[kind];
+        if (inMeal) clearTimeout(mealSearchTimer);
         const query = input.value.trim();
         if (query.length < 2) {
           const results = $(resultsId);
@@ -4639,12 +4795,19 @@ document.addEventListener("click", event => {
           setText(statusId, "");
           return;
         }
+        const sequence = searchCounters[kind];
         renderProductResults(resultsId, localSearch(query));
-        setText(statusId, "Presioná Buscar para consultar productos online.");
+        catalogReady.then(() => { if (sequence === searchCounters[kind]) renderProductResults(resultsId, localSearch(query)); });
+        setText(statusId, inMeal ? "Buscando coincidencias…" : "Presioná Buscar para consultar productos online.");
+        if (inMeal && query.length >= 3 && query.length <= 100 && !/[,;]|\b(comi|desayune|almorce|cene)\b/.test(normalize(query))) {
+          mealSearchTimer = setTimeout(() => {
+            if (sequence === searchCounters[kind] && input.value.trim() === query) searchProducts(true);
+          }, Math.max(900, 7000 - (Date.now() - lastMealOnline)));
+        } else if (inMeal) setText(statusId, "Escribí tres caracteres o presioná Buscar.");
       });
     }
     bindLocalSuggestions(productSearch, false);
-    bindLocalSuggestions($("mealProductSearch"), true);
+    bindLocalSuggestions($("mealDescription"), true);
 
     if (productSearch) {
       productSearch.addEventListener(
@@ -4658,7 +4821,7 @@ document.addEventListener("click", event => {
       );
     }
 
-    const mealSearch = $("mealProductSearch");
+    const mealSearch = $("mealDescription");
 
     if (mealSearch) {
       mealSearch.addEventListener(
@@ -4682,12 +4845,7 @@ document.addEventListener("click", event => {
 
     const mealDescription = $("mealDescription");
 
-    if (mealDescription) {
-      mealDescription.addEventListener(
-        "input",
-        handleInstantInput
-      );
-    }
+    if (mealDescription) mealDescription.addEventListener("input", updatePreview);
 
     /* ------------------------------------------
        PRODUCTO SELECCIONADO
