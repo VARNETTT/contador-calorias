@@ -1,5 +1,5 @@
 """Optional server-only shared OFF catalog. Never accept public client writes."""
-import json, os, re, math, urllib.request, urllib.parse, logging
+import json, os, re, math, urllib.request, urllib.parse, urllib.error, logging
 
 log = logging.getLogger(__name__)
 
@@ -10,9 +10,13 @@ def rest(path, payload=None):
     base = os.environ['CATALOG_SUPABASE_URL'].rstrip('/')
     key = os.environ['CATALOG_SERVICE_ROLE_KEY']
     req = urllib.request.Request(base + '/rest/v1/' + path, data=None if payload is None else json.dumps(payload, allow_nan=False).encode(), headers={'apikey':key,'Authorization':'Bearer '+key,'Content-Type':'application/json','Prefer':'resolution=ignore-duplicates,return=minimal'}, method='GET' if payload is None else 'POST')
-    with urllib.request.urlopen(req, timeout=3) as response:
-        body = response.read()
-        return json.loads(body) if body else None
+        try:
+        with urllib.request.urlopen(req, timeout=3) as response:
+            body = response.read()
+            return json.loads(body) if body else None
+    except urllib.error.HTTPError as e:
+        log.error("Supabase HTTP status: %s", e.code)
+        raise
 
 def clean(raw):
     if not isinstance(raw, dict): return None
