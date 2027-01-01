@@ -186,5 +186,9 @@ test('Los registros inválidos no reducen el total diario y el botón queda en s
   assert.equal(app.elements.dailyConsumedCalories.textContent, '100');
   const cards = app.elements.mealList.flat().filter(e=>e.className==='meal-item meal-card-v2');
   assert.equal(cards.length,2);
-  for(const card of cards){assert.equal(card.children.length,2);assert.match(card.children[1].className,/meal-card-actions/);assert.match(card.children[1].children[0]['aria-label'],/Eliminar/);}
+  for(const card of cards){assert.equal(card.children.length,2);assert.match(card.children[1].className,/meal-card-actions/);const buttons=card.children[1].children;
+    assert.ok(buttons.some(b=>b.textContent==='Guardar receta'));
+    const remove=buttons.filter(b=>b.className==='meal-delete-v2');
+    assert.equal(remove.length,1);
+    assert.match(remove[0]['aria-label'],/Eliminar/);}
 });

@@ -30,3 +30,22 @@ html body #mealModal :is(#mealProductResults,#instantFoodResults) .instant-food-
 @media(max-width:480px){html body #mealModal :is(#mealProductResults,#instantFoodResults) .instant-food-item{grid-template-columns:34px minmax(0,1fr) 26px!important;gap:6px!important;padding:5px 6px!important;}#mealModal :is(#mealProductResults,#instantFoodResults) .instant-food-image{width:34px!important;height:34px!important;}}
 
 #mealModal .product-search-row textarea{flex:1;min-width:0;resize:vertical;min-height:42px;}
+
+/* El contenedor desplaza la lista sin comprimir las filas. */
+html body #mealModal :is(#mealProductResults,#instantFoodResults) .instant-food-item {
+  flex: 0 0 auto !important;
+  max-height: none !important;
+  padding-block: 9px !important;
+}
+#mealModal :is(#mealProductResults,#instantFoodResults) .instant-food-info {
+  gap: 4px;
+  white-space: normal;
+}
+#mealModal .instant-food-info .ct-porcion {
+  display: block;
+  line-height: 1.35;
+  color: #116456;
+  font-size: 12px;
+  font-weight: 700;
+  margin: 0;
+}

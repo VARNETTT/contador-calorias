@@ -432,7 +432,8 @@
       carbs,
       fats,
 
-      unit: ["ml", "cl", "l"].includes(quantityUnit)
+      unit: (["ml", "cl", "l"].includes(quantityUnit) ||
+        (!quantityUnit && /\d\s*(ml|cl|l)\b/i.test(raw.quantity || raw.serving_size || "")))
         ? "ml"
         : "g",
 
@@ -468,12 +469,12 @@
      CONSULTAS A LA API
   ============================================ */
 
-  async function fetchJSON(url) {
+  async function fetchJSON(url, limite = 15000) {
     const controller = new AbortController();
 
     const timeout = setTimeout(
       () => controller.abort(),
-      15000
+      limite
     );
 
     try {
@@ -545,6 +546,7 @@
     });
   }
   function nearWord(a,b) {
+    if (/^\d{8,}$/.test(a)) return a===b;
     if (b.includes(a)) return true;
     if (a.length < 5 || Math.abs(a.length-b.length)>1) return false;
     let i=0,j=0,errors=0;
@@ -552,18 +554,31 @@
     return errors+(a.length-i)+(b.length-j)<=1;
   }
   function searchTerms(text) {
-    return normalize(text).split(/[^a-z0-9]+/).filter(t=>t && !["de","del","la","el","los","las","con"].includes(t)).map(t=>({alfajores:"alfajor",yogures:"yogur",yogurt:"yogur",galletitas:"galletita",huevos:"huevo"}[t] || t));
+    const alias = new Map([["alfajores","alfajor"],["yogures","yogur"],["yogurt","yogur"],["galletitas","galletita"],["huevos","huevo"]]);
+    return normalize(text).split(/[^a-z0-9]+/).filter(t=>t && !["de","del","la","el","los","las","con","tipo"].includes(t)).map(t=>alias.get(t)||t);
   }
   function matchesSearch(product, terms) {
     const words=searchTerms(`${product.name} ${product.brand} ${product.barcode} ${product.searchCategory || ""}`);
     return terms.every(t=>words.some(w=>nearWord(t,w)));
   }
+  const arText = new WeakMap();
+  function datosBusqueda(p){
+    const key=[p.name,p.brand,p.barcode,p.searchCategory].join(" ");
+    const prev=arText.get(p);
+    if(prev?.key===key)return prev;
+    const data={key,text:normalize([p.name,p.brand,p.barcode].join(" ")),words:searchTerms(key)};
+    arText.set(p,data);
+    return data;
+  }
   function localSearch(query) {
     const terms = searchTerms(query);
     if (!terms.length) return [];
-    return uniqueProducts([...products,...Array.from(offCatalog.values(),r=>r.product)])
-      .map(product=>{const text=normalize(`${product.name} ${product.brand} ${product.barcode}`); const words=text.split(" "); return {product,exact:terms.every(t=>text.includes(t)),match:matchesSearch(product,terms)};})
+    const regional = (window.ctAR?.find(query)||[]).map(raw=>offCatalog.get("code:"+raw.code)?.product || fromOFF(raw)).filter(Boolean);
+    const guardados = uniqueProducts([...products,...Array.from(offCatalog.values(),r=>r.product)])
+      .map(product=>{const {text,words}=datosBusqueda(product);return {product,exact:terms.every(t=>text.includes(t)),match:terms.every(t=>words.some(w=>nearWord(t,w)))};})
       .filter(r=>r.match).sort((a,b)=>Number(b.exact)-Number(a.exact)).slice(0,40).map(r=>r.product);
+    const personal = new Set(products.map(productKey));
+    return uniqueProducts([...guardados.filter(p=>personal.has(productKey(p))),...regional,...guardados]).slice(0,40);
   }
 
   /* ============================================
@@ -572,7 +587,7 @@
   const productSearchCache = new Map();
   const pendingProductSearches = new Map();
   const CACHE_DURATION = 10 * 60 * 1000;
-  async function searchOFF(query) {
+  async function searchOFF(query, limite = 15000) {
     const terms = searchTerms(query);
 
     if (!terms.length) {
@@ -593,7 +608,7 @@ if (cached && cached.products.length && Date.now() - cached.time < CACHE_DURATIO
     }
     const requestPromise = (async () => {
       const url = `${AI_API}/api/products/search?q=${encodeURIComponent(query)}`;
-      const data = await fetchJSON(url);
+      const data = await fetchJSON(url, limite);
     const remote = (Array.isArray(data.products) ? data.products : Array.isArray(data.productos) ? data.productos : []).map(fromOFF).filter(Boolean);
 
     // Ordenar resultados por coincidencia
@@ -680,8 +695,10 @@ rememberOFF(results);
       return local;
     }
 
+    const snapshot = window.ctAR?.find(code)?.find(p=>p.code===code);
     const known = offCatalog.get(`code:${code}`)?.product;
     if (known) return known;
+    if(snapshot) return fromOFF(snapshot);
     const data = await fetchJSON(
       `${AI_API}/api/products/barcode/` +
       `${encodeURIComponent(code)}`
@@ -862,6 +879,8 @@ rememberOFF(results);
       info
     );
 
+    const porcion=detalleMedida(product);
+    if(porcion) main.append(node("small","ct-porcion",porcion));
     const actions = node(
       "div",
       "product-card-actions"
@@ -1058,19 +1077,34 @@ rememberOFF(results);
 
     setText(
       statusId,
-      local.length ? "Resultados guardados · ampliando búsqueda..." : "Buscando productos..."
+      local.length ? "Resultados locales · ampliando búsqueda..." : "Buscando productos..."
     );
 
     try {
       if (inMeal) lastMealOnline = Date.now();
-      const remote = await searchOFF(query);
+      let remote;
+      try {
+        remote = await searchOFF(query);
+      } catch (err) {
+        const transitorio = err.name === "AbortError" || /^HTTP (502|503|504)$/.test(err.message);
+        if (!transitorio || navigator.onLine === false) throw err;
+        if (sequence !== searchCounters[kind]) return;
+        setText(statusId, local.length
+          ? "Ya podés elegir un resultado local. Reintentando la búsqueda en línea…"
+          : "El servidor está demorando. Reintentando…");
+        await new Promise(resolve=>setTimeout(resolve,1500));
+        if (sequence !== searchCounters[kind] || input.value.trim() !== query) return;
+        remote = await searchOFF(query, 45000);
+      }
 
       if (sequence !== searchCounters[kind]) {
         return;
       }
 
-      const combined = uniqueProducts([
-        ...local,
+      const actualizados=new Map(remote.map(p=>[productKey(p),p]));
+      const personales=new Set(products.map(productKey));
+      const combined=uniqueProducts([
+        ...local.map(p=>personales.has(productKey(p))?p:actualizados.get(productKey(p))||p),
         ...remote
       ]);
 
@@ -1094,7 +1128,7 @@ rememberOFF(results);
       setText(
         statusId,
         local.length
-          ? "Mostrando productos guardados. No se pudo completar la búsqueda online."
+          ? "Mostrando resultados locales. Sin respuesta en línea. Podés elegir un producto o volver a buscar."
           : "No se pudo completar la búsqueda online."
       );
     }
@@ -1115,6 +1149,7 @@ rememberOFF(results);
         if (commercial) {
           clearTimeout(mealSearchTimer); ++searchCounters.meal;
           $("mealDescription").value = "";
+          $("mealDescription").dispatchEvent(new Event("change"));
           $("mealProductResults").replaceChildren();
           setText("mealProductSearchStatus", "");
         } else $("mealDescription").value = "";
@@ -1178,6 +1213,8 @@ rememberOFF(results);
       )
     );
 
+    const porcion=detalleMedida(product);
+    if(porcion) info.append(node("small","ct-porcion",porcion));
     item.append(
       imageBox,
       info,
@@ -1350,13 +1387,24 @@ rememberOFF(results);
 
   // La tabla nutricional está expresada por 100 g o por 100 ml.
   // No inferimos el peso de una galletita a partir del peso total del paquete.
-  function servingWeight(product) {
-    if (positive(product.unitWeight)) return num(product.unitWeight);
-    const raw = String(product.servingSize || "").toLowerCase().replace(",", ".");
-    const match = raw.match(/(\d+(?:\.\d+)?)\s*(ml|g)\b/);
-    if (!match) return null;
-    if (match[2] !== product.unit) return null;
-    return Number(match[1]);
+  // No inferir el peso de una unidad a partir del contenido del envase.
+  function medida(p) {
+    if (positive(p.unitWeight)) return {porcion:num(p.unitWeight),unidad:null};
+    const s=String(p.servingSize||'').trim().toLowerCase().replace(/(\d),(\d)/g,'$1.$2');
+    if (!s || /[–—+×-]|\d\s*(?:x|\/|a)\s*\d/.test(s)) return null;
+    const matches=[...s.matchAll(/(?:^|[\s(])(\d+(?:\.\d+)?)\s*(g|ml)\b/g)];
+    if(matches.length!==1 || matches[0][2]!==p.unit)return null;
+    const porcion=Number(matches[0][1]);
+    if(!(porcion>0 && porcion<=2000))return null;
+    const unidad=/^(?:1|una?|one)\s+(?:unidad(?:\/piece)?|alfajor|galletita|galleta|rebanada|pieza|barra|barrita|piece|cookie)\s*\(?\s*\d+(?:\.\d+)?\s*(?:g|ml)\s*\)?$/i.test(s);
+    return {porcion,unidad:unidad?porcion:null};
+  }
+  function detalleMedida(p) {
+    if(!validNutrition(p))return '';
+    const m=medida(p);
+    if(!m || (!m.unidad && m.porcion===100))return '';
+    const cantidad=m.unidad||m.porcion;
+    return fmt(p.kcal*cantidad/100)+' kcal por '+(m.unidad?'unidad':'porción')+' ('+fmt(cantidad)+' '+p.unit+')';
   }
 
   function configureConsumptionUnits(product) {
@@ -1366,14 +1414,16 @@ rememberOFF(results);
     select.querySelector('[value="ml"]').hidden = product.unit !== "ml";
     select.querySelector('[value="l"]').hidden = product.unit !== "ml";
     select.value = product.unit;
-    const weight = $("selectedProductWeight");
-    if (weight) weight.value = servingWeight(product) || "";
+    if(medida(product)?.unidad) select.value="unit";
     syncConsumptionUnits();
   }
 
   function syncConsumptionUnits() {
     if (!selectedProduct) return;
     const unit = $("selectedProductUnit")?.value || selectedProduct.unit;
+    const weight=$("selectedProductWeight");
+    const m=medida(selectedProduct);
+    if(weight)weight.value=(unit==="unit"?m?.unidad:m?.porcion)||"";
     const group = $("selectedProductWeightGroup");
     if (group) group.hidden = unit !== "unit" && unit !== "portion";
     const label = document.querySelector('label[for="selectedProductAmount"]');
@@ -1458,9 +1508,13 @@ rememberOFF(results);
       amount
     );
 
+    const tipo=$("selectedProductUnit")?.value || selectedProduct.unit;
+    const cantidad=num(amountInput?.value);
+    const etiqueta=tipo==="unit" ? (cantidad===1?"unidad":"unidades") : tipo==="portion" ? (cantidad===1?"porción":"porciones") : tipo;
+    const peso=tipo===selectedProduct.unit?"":` (${fmt(amount)} ${selectedProduct.unit})`;
     setText(
       "selectedProductNutrition",
-      `${fmt(num(amountInput?.value))} ${$("selectedProductUnit")?.selectedOptions[0]?.textContent || selectedProduct.unit} (${fmt(amount)} ${selectedProduct.unit}) · ` +
+      `${fmt(cantidad)} ${etiqueta}${peso} · ` +
       `${fmt(nutrition.calories)} kcal · ` +
       `${fmt(nutrition.protein)} g de proteínas`
     );
@@ -1718,8 +1772,8 @@ rememberOFF(results);
       calories: totals.calories,
 
       protein: totals.protein,
-      carbs: totals.carbCount ? totals.carbs : null,
-      fats: totals.fatCount ? totals.fats : null
+      carbs: totals.carbCount === mealProducts.length ? totals.carbs : null,
+      fats: totals.fatCount === mealProducts.length ? totals.fats : null
     };
 
     const previous = meals.slice();
@@ -1792,6 +1846,15 @@ rememberOFF(results);
      CREAR TARJETA DE COMIDA
   ============================================ */
 
+  function visibleMeal(meal) {
+    if (!Array.isArray(meal.products) || !meal.products.length) return meal;
+    const shown={...meal};
+    for(const key of ["carbs","fats"]){
+      shown[key]=meal.products.every(p=>nonnegative(p?.[key]))
+        ? meal.products.reduce((sum,p)=>sum+num(p[key]),0) : null;
+    }
+    return shown;
+  }
   function createMealCard(meal) {
     const card = node("article", "meal-item meal-card-v2");
     const typeName = String(meal.type || "Comida");
@@ -1852,7 +1915,7 @@ rememberOFF(results);
     });
     root.append(stats);
     if (!todayMeals.every(m=>nonnegative(m.carbs)&&nonnegative(m.fats))) {
-      root.append(node("p", "meal-summary-note", "— indica datos nutricionales incompletos; no se muestra un total parcial como si fuera completo."));
+      root.append(node("p", "meal-summary-note", "— indica que faltan datos para calcular el total."));
     }
   }
 
@@ -1867,7 +1930,7 @@ rememberOFF(results);
 
     root.replaceChildren();
 
-    const todayMeals = getTodayMeals();
+    const todayMeals = getTodayMeals().map(visibleMeal);
     renderMealDaySummary(todayMeals);
 
     const groups = [["Desayuno","☕"],["Almuerzo","☀"],["Merienda","◕"],["Cena","☾"]];
@@ -1909,13 +1972,17 @@ rememberOFF(results);
         totals.calories += nonnegative(meal.calories) ? num(meal.calories) : 0;
 
         totals.protein += nonnegative(meal.protein) ? num(meal.protein) : 0;
-        if (Array.isArray(meal.products)) {
+        if (Array.isArray(meal.products) && meal.products.length) {
           for (const item of meal.products) {
             totals.foodCount++;
             if (nonnegative(item.carbs)) { totals.carbs += num(item.carbs); totals.carbCount++; }
             if (nonnegative(item.fats)) { totals.fats += num(item.fats); totals.fatCount++; }
           }
-        } else { totals.foodCount++; }
+        } else {
+          totals.foodCount++;
+          if(nonnegative(meal.carbs)){totals.carbs+=num(meal.carbs);totals.carbCount++;}
+          if(nonnegative(meal.fats)){totals.fats+=num(meal.fats);totals.fatCount++;}
+        }
         totals.meals += 1;
 
         return totals;
@@ -3136,6 +3203,8 @@ rememberOFF(results);
       );
 
       box.append(productName);
+      const porcion=detalleMedida(product);
+      if(porcion)box.append(node("p","ct-porcion",porcion));
 
       if (product.image) {
         box.append(
@@ -4571,7 +4640,7 @@ async function analyzeMealWithAI() {
       {key:"fats",count:"fatCount",ring:"fatCircle",value:"totalFats",percent:"fatPercent",goal:"fatGoalLabel",ratio:.3,divisor:9}
     ]) {
       const target = positive(goal[item.key]) ? num(goal[item.key]) : Math.round(getCalorieGoal() * item.ratio / item.divisor);
-      const known = totals[item.count] > 0;
+      const known = totals.foodCount > 0 && totals[item.count] === totals.foodCount;
       const percentage = known ? calculateProgress(totals[item.key], target) : 0;
       const ring = $(item.ring);
       if (ring) { ring.style.setProperty("--progress", `${percentage}%`); ring.setAttribute("aria-label", `${item.key === 'carbs' ? 'Carbohidratos' : 'Grasas'}: ${known ? fmt(totals[item.key]) + ' gramos' : 'sin datos'}`); }
@@ -4580,7 +4649,7 @@ async function analyzeMealWithAI() {
       setText(item.goal, fmt(target));
     }
     const incomplete = totals.foodCount > 0 && (totals.carbCount < totals.foodCount || totals.fatCount < totals.foodCount);
-    setText("macroDataNote", incomplete ? "Datos parciales: algunos alimentos no tienen carbohidratos o grasas informados. No se estiman automáticamente." : "Los carbohidratos y grasas se calculan a partir de los datos nutricionales disponibles.");
+    setText("macroDataNote", incomplete ? "El guion indica que falta información de uno o más alimentos para calcular ese total." : "Los carbohidratos y grasas se calculan a partir de los datos nutricionales disponibles.");
   }
 
     
@@ -4797,8 +4866,8 @@ document.addEventListener("click", event => {
         }
         const sequence = searchCounters[kind];
         renderProductResults(resultsId, localSearch(query));
-        catalogReady.then(() => { if (sequence === searchCounters[kind]) renderProductResults(resultsId, localSearch(query)); });
-        setText(statusId, inMeal ? "Buscando coincidencias…" : "Presioná Buscar para consultar productos online.");
+        if(!offCatalog.size)catalogReady.then(() => { if (offCatalog.size && sequence === searchCounters[kind]) renderProductResults(resultsId, localSearch(query)); });
+        setText(statusId, inMeal ? "Buscando coincidencias…" : "Presioná Buscar para ampliar los resultados en línea.");
         if (inMeal && query.length >= 3 && query.length <= 100 && !/[,;]|\b(comi|desayune|almorce|cene)\b/.test(normalize(query))) {
           mealSearchTimer = setTimeout(() => {
             if (sequence === searchCounters[kind] && input.value.trim() === query) searchProducts(true);

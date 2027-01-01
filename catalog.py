@@ -8,8 +8,16 @@ def enabled():
 
 def rest(path, payload=None):
     base = os.environ['CATALOG_SUPABASE_URL'].rstrip('/').removesuffix('/rest/v1')
-    key = os.environ['CATALOG_SERVICE_ROLE_KEY']
-    req = urllib.request.Request(base + '/rest/v1/' + path, data=None if payload is None else json.dumps(payload, allow_nan=False).encode(), headers={'apikey':key,'Authorization':'Bearer '+key,'Content-Type':'application/json','Prefer':'resolution=ignore-duplicates,return=minimal'}, method='GET' if payload is None else 'POST')
+    key = os.environ['CATALOG_SERVICE_ROLE_KEY'].strip()
+    headers = {'apikey':key, 'Content-Type':'application/json'}
+    if key.startswith('eyJ'):
+        headers['Authorization'] = 'Bearer ' + key
+    if payload is not None and not path.startswith('rpc/'):
+        headers['Prefer'] = 'resolution=ignore-duplicates,return=minimal'
+    req = urllib.request.Request(
+        base + '/rest/v1/' + path,
+        data=None if payload is None else json.dumps(payload, allow_nan=False).encode(),
+        headers=headers, method='GET' if payload is None else 'POST')
     try:
         with urllib.request.urlopen(req, timeout=3) as response:
             body = response.read()
@@ -73,7 +81,7 @@ def barcode(code):
 def verify_user(token):
     if not enabled() or not token: return False
     base = os.environ['CATALOG_SUPABASE_URL'].rstrip('/').removesuffix('/rest/v1')
-    req = urllib.request.Request(base + '/auth/v1/user', headers={'apikey':os.environ['CATALOG_SERVICE_ROLE_KEY'],'Authorization':'Bearer '+token})
+    req = urllib.request.Request(base + '/auth/v1/user', headers={'apikey':os.environ['CATALOG_SERVICE_ROLE_KEY'].strip(),'Authorization':'Bearer '+token})
     try:
         with urllib.request.urlopen(req, timeout=5) as response:
             return bool(json.load(response).get('id'))

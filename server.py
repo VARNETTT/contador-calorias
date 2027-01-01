@@ -12,6 +12,7 @@ import urllib.parse
 import urllib.request
 from flask import Flask, jsonify, request
 import catalog
+from werkzeug.exceptions import RequestEntityTooLarge
 import product_ai
 
 app = Flask(__name__)
@@ -642,6 +643,8 @@ def product_ai_draft():
         if not token.startswith('Bearer ') or not catalog.verify_user(token[7:]):
             return jsonify(error='Iniciá sesión para usar IA.'),401
         return jsonify(draft=product_ai.draft(request.get_json(silent=True)))
+    except RequestEntityTooLarge:
+        return jsonify(error='La foto es demasiado grande. Probá con una imagen más pequeña.'),413
     except ValueError as error:
         return jsonify(error=str(error)),422
     except Exception as error:
